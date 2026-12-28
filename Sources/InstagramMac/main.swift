@@ -132,16 +132,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     // Open non-Instagram links (help center, external sites) in the default browser.
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = navigationAction.request.url, let host = url.host else {
-            decisionHandler(.allow)
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
             return
         }
-        if host.hasSuffix("instagram.com") || host.hasSuffix("cdninstagram.com") || host.hasSuffix("fbcdn.net") {
+        let scheme = url.scheme?.lowercased() ?? ""
+
+        // Internal pages without a host (about:blank, blob:) stay in the webview; anything else
+        // without a host (file:, custom app schemes, ...) is blocked.
+        guard let host = url.host?.lowercased() else {
+            if scheme == "mailto" { NSWorkspace.shared.open(url) }
+            decisionHandler(["about", "blob"].contains(scheme) ? .allow : .cancel)
+            return
+        }
+
+        if ["http", "https"].contains(scheme) && isInstagramHost(host) {
             decisionHandler(.allow)
         } else {
-            NSWorkspace.shared.open(url)
+            // External link: hand it to the default app, but only for safe schemes.
+            if ["http", "https", "mailto"].contains(scheme) {
+                NSWorkspace.shared.open(url)
+            }
             decisionHandler(.cancel)
         }
+    }
+
+    // Exact domain or a real subdomain: "instagram.com" / "www.instagram.com", not "fakeinstagram.com".
+    private func isInstagramHost(_ host: String) -> Bool {
+        ["instagram.com", "cdninstagram.com", "fbcdn.net"].contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
     // Links that request a new window (target=_blank) open in the same webview.
